@@ -124,7 +124,7 @@ All match points (up to 6 per signature) are now tried in order.
 
 ## Signature coverage
 
-Covers Minecraft Bedrock **1.21.90 ~ 1.26.60**. After a game update the signature may stop matching;
+Covers Minecraft Bedrock **1.21.90 ~ 1.26.70**. After a game update the signature may stop matching;
 use the app above, or add a new signature to `signatures.json`.
 
 ## Building

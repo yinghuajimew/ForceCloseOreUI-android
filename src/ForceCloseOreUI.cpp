@@ -201,26 +201,40 @@ public:
 // ★ 每条特征码的引入提交、是否实测、命中地址见 tools/SIGNATURE_PROVENANCE.md
 // ============================================================================
 
-static const std::vector<const char*> SIG_FALLBACK = {
-    // ★ 1.26.70 —— 取自上游 2c36dfc 的 5 参第 2 条。
-    //   它是下面 1.26.62.1 那条的严格延长版（只多末尾 "? ? ? F9 F4 03 01 AA"），
-    //   两者可命中同一地址。更具体的那条必须排在前面，否则 62.1 会先接走、
-    //   在 1.26.70 上钩到一段没校验过的位置。
-    //   上游标注为 5 个参数（OreUi& 仍是首参），这里按 V1（6 参）试装。
-    "? ? ? D1 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? 91 ? ? ? B9 ? ? ? D5 F9 03 03 2A ? ? ? F9 F4 03 01 AA",
-    // 1.26.62.1 / 1.26.60 —— 实测唯一命中，命中处为函数入口
-    "? ? ? D1 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? 91 ? ? ? B9 ? ? ? D5 F9 03 03 2A",
-    // ★ 1.26.70 —— 上游 2c36dfc 的 5 参第 1 条。
-    //   开头不是 sub sp 而是 stp，与上面两条在第 0 token 即冲突，不会互相遮挡。
-    "? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? 91 ? ? ? D1 ? ? ? B9 ? ? ? D5 F7 03 04 AA ? ? ? F9 F6 03 02 2A",
-    // H8 - 1.26.20 —— 兜底: 实测命中处不在函数入口，仅作最后尝试
-    "? ? ? D1 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? 91 ? ? ? D5 FB 03 03 2A F8 03 02 2A",
+// ★ 每条特征码自带 detour 名，因为参数个数不同的函数必须配对应的 detour。
+//   上游 2c36dfc 用 {signature, argumentCount} 表达同一件事，这里用 detour
+//   名直接指定，省掉一层映射。V5=5参，V1=6参，V10=11参（OreUi& 在第 10 位）。
+struct SigEntry {
+    const char* pattern;
+    const char* detour;
+};
+
+// 顺序 = 尝试顺序。规则：更具体的在前（否则会被更宽的那条先接走）。
+// 遮挡关系已逐对验证：只有 V5-70D1 是 V1-62.1 的延长版，必须排在它前面。
+static const std::vector<SigEntry> SIG_FALLBACK = {
+    // ---- 上游 2c36dfc 的 6 条，按其原始顺序（5 参在前）----
+    // 上游第 1 条：5 参，开头是 stp 而非 sub sp
+    {"? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? 91 ? ? ? D1 ? ? ? B9 ? ? ? D5 F7 03 04 AA ? ? ? F9 F6 03 02 2A", "V5"},
+    // 上游第 2 条：5 参，是下面 62.1 那条的延长版（多末尾 "? ? ? F9 F4 03 01 AA"）
+    {"? ? ? D1 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? 91 ? ? ? B9 ? ? ? D5 F9 03 03 2A ? ? ? F9 F4 03 01 AA", "V5"},
+    // 上游第 3 条：6 参，开头是 stp + [sp,#x]
+    {"? ? ? D1 ? ? ? A9 ? ? ? F9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? 91 ? ? ? D5 F5 03 03 2A F6 03 02 2A ? ? ? F9 F4 03 01 AA", "V1"},
+    // 上游第 4 条：6 参
+    {"? ? ? D1 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? 91 ? ? ? D5 FA 03 03 2A F7 03 02 2A ? ? ? F9 F4 03 01 AA", "V1"},
+    // 上游第 5 条：6 参
+    {"? ? ? D1 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? 91 ? ? ? D5 F7 03 05 AA FB 03 03 2A", "V1"},
+    // 上游第 6 条：6 参，即 1.26.62.1 / 1.26.60 实测命中且在函数入口的那条
+    {"? ? ? D1 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? 91 ? ? ? B9 ? ? ? D5 F9 03 03 2A", "V1"},
+
+    // ---- 以下 4 条上游没有，是本仓库更早版本的兜底 ----
+    // H8 - 1.26.20 —— 实测命中处不在函数入口，仅作最后尝试
+    {"? ? ? D1 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? 91 ? ? ? D5 FB 03 03 2A F8 03 02 2A", "V1"},
     // H4 - 1.21.130 ~ 1.26.0 —— 1.26.0.2 实测命中 0x8F7452C，但不在函数入口
-    "? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 FD 03 00 91 ? ? ? D1 ? ? ? D5 FB 03 00 AA F5 03 07 AA",
-    // H2 - 1.21.90 ~ 1.21.120 —— 实测 1.20.10.01/1.21.0.03/1.21.90.3 命中且都在函数入口
-    "? ? ? D1 ? ? ? A9 ? ? ? 91 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 E8 03 03 AA",
+    {"? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 FD 03 00 91 ? ? ? D1 ? ? ? D5 FB 03 00 AA F5 03 07 AA", "V1"},
+    // H2 - 1.21.90 ~ 1.21.120 —— 实测都在函数入口
+    {"? ? ? D1 ? ? ? A9 ? ? ? 91 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 E8 03 03 AA", "V1"},
     // 1.21.0.03 —— OreUI 首个出现版本，由 derive_sig.py 从路由串引用反推得出
-    "? ? ? D1 ? ? ? A9 ? ? ? 91 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? AA ? ? ? D5 ? ? ? F9 F4 03 04 AA E4 03 03 AA E3 03 02 AA E2 03 01 AA E1 03 00 AA",
+    {"? ? ? D1 ? ? ? A9 ? ? ? 91 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? A9 ? ? ? AA ? ? ? D5 ? ? ? F9 F4 03 04 AA E4 03 03 AA E3 03 02 AA E2 03 01 AA E1 03 00 AA", "V1"},
 };
 
 static std::string g_loadedDetourType = "";
@@ -259,7 +273,7 @@ static std::vector<std::string>& loadSignatures() {
     } catch (...) {}
 
     LOGI("Using built-in fallback signatures.");
-    for (auto s : SIG_FALLBACK) g_loadedSignatures.push_back(s);
+    for (auto& s : SIG_FALLBACK) g_loadedSignatures.push_back(s.pattern);
     g_loadedDetourType = "";
     return g_loadedSignatures;
 }
@@ -276,6 +290,9 @@ static std::vector<std::string>& loadSignatures() {
 //   才清 false；只要某次 detour 在清除之后跑完，这个 true 就会被下一次尝试
 //   当作"验证通过"，连后面的 V10 尝试也会立刻误判。
 //   现在每次尝试换一代，detour 只认自己那一代，跨代写入一律丢弃。
+// Pending 现在有了新含义：钩子已装上但观察期内没被调用 —— 保留不拆。
+// 它同时仍是"还没被调用过"的初始状态，两者在 tryHookOnce 里靠返回值区分：
+// 返回 Pending 表示"装上了、在等"，写入 g_hookState 的仍是 Pending。
 enum class HookVerdict { Pending = 0, Valid = 1, Empty = 2, Invalid = 3 };
 
 // 暂停用于"本次尝试总预算"：特征码扫描每条都要等 10 秒验证，
@@ -448,8 +465,49 @@ static uintptr_t ResolveSignature(const ModuleInfo& mod, const char* sig) {
 }
 
 // ------------------------------------------------------------
+// 地址可读性探测
+// ------------------------------------------------------------
+// ★ 为什么需要它：钩子现在会长期保留（不再 10 秒没调用就拆）。如果特征码
+//   命中的地址其实不是 OreUI 配置函数，或者 detour 的参数个数与真实函数不符，
+//   那么游戏某次真的调用到这里时，applyConfig 里 ore_ui.mConfigs.size() 就是
+//   拿野指针去解引用 —— 直接 SIGSEGV，且看起来像"游戏自己崩了"。
+//   在真正读取之前先查 /proc/self/maps 确认可读，代价是一次文件读取，
+//   且只在结论还没确认成 Valid 时执行（确认之后不再重复查）。
+//   读不出 maps 时放行，不要因为探测失败而无端拒绝正常路径。
+static bool isAddrReadable(const void* p) {
+    const uintptr_t a = reinterpret_cast<uintptr_t>(p);
+    if (a < 4096) return false;
+
+    FILE* fp = fopen("/proc/self/maps", "r");
+    if (!fp) return true; // 无法判断，放行
+
+    char line[1024];
+    bool ok = false;
+    while (fgets(line, sizeof(line), fp)) {
+        uintptr_t start = 0, end = 0;
+        if (sscanf(line, "%lx-%lx", &start, &end) != 2) continue;
+        if (a >= start && a < end) {
+            // 权限字段形如 "rw-p"：首字符必须是 r
+            const char* sp = strchr(line, ' ');
+            ok = (sp != nullptr && sp[1] == 'r');
+            break;
+        }
+    }
+    fclose(fp);
+    return ok;
+}
+
+// ------------------------------------------------------------
 // Hook function pointers
 // ------------------------------------------------------------
+// ★ V5：上游 2c36dfc 的 5 参变体。OreUi& 仍在首位，只是末尾少一个参数。
+//   为什么必须单列：detour 声明比真实函数**多**参数时，多出来的寄存器由
+//   调用方随便留着，被调方不读就没事；但声明**少**于真实参数时，原函数会
+//   读到调用方没准备的寄存器，那才是真会出事的方向。所以 5 参特征码只用
+//   V5 装，不要拿 V1 去凑。
+typedef void (*OreUiInitFuncV5)(OreUi&, void*, void*, void*, void*);
+static OreUiInitFuncV5 orig_v5 = nullptr;
+
 typedef void (*OreUiInitFuncV1)(OreUi&, void*, void*, void*, void*, void*);
 static OreUiInitFuncV1 orig_v1 = nullptr;
 
@@ -806,6 +864,15 @@ static void writeMatchedSignature(const std::string& sig, const std::string& det
 //   map 有可能还没填充。原来的实现直接 return 不置 g_hookValid，导致正确
 //   的钩子被 DobbyDestroy 拆掉，然后 50 轮全白跑。
 static bool applyConfig(OreUi& ore_ui, const char* label, unsigned gen) {
+    // ★ 先确认这个引用指向可读内存，再读 mConfigs。
+    //   钩子会长期保留，一旦 detour 的参数个数或地址判断有误，这里就是
+    //   野指针解引用。只在结论尚未确认为 Valid 时探测（确认后不再重复开销）。
+    if (hookAttemptVerdict() != HookVerdict::Valid && !isAddrReadable(&ore_ui)) {
+        LOGE("[%s] bad OreUi reference (%p); wrong detour/address?", label, (void*)&ore_ui);
+        markHookVerdict(gen, HookVerdict::Invalid);
+        return false;
+    }
+
     size_t map_size = ore_ui.mConfigs.size();
     if (map_size == 0) {
         LOGI("[%s] mConfigs empty (size 0) - not filled yet.", label);
@@ -989,6 +1056,13 @@ static void ensureConfigExists() {
 //   BootstrapConfig 线程的分支（否则在 trusted 模式下会在 ~173s 崩溃）
 // ★ 但 orig 也可能重建/重填 mConfigs，把刚写进去的回调覆盖掉，
 //   所以 orig 之后再补一次（配置文档按 mtime/size 缓存，第二次不重复读盘）。
+static void detour_v5(OreUi& a1, void* a2, void* a3, void* a4, void* a5) {
+    const unsigned gen = currentHookGen();
+    try { applyConfig(a1, "V5", gen); } catch (...) { LOGE("[V5] exception in applyConfig"); }
+    orig_v5(a1, a2, a3, a4, a5);
+    try { applyConfig(a1, "V5/reapply", gen); } catch (...) { LOGE("[V5] exception in reapply"); }
+}
+
 static void detour_v1(OreUi& a1, void* a2, void* a3, void* a4, void* a5, void* a6) {
     const unsigned gen = currentHookGen();
     try { applyConfig(a1, "V1", gen); } catch (...) { LOGE("[V1] exception in applyConfig"); }
@@ -1012,11 +1086,31 @@ static void detour_v10(void* a1, void* a2, void* a3, void* a4, void* a5,
 //     Empty   —— 函数被调用但 mConfigs 为空（还没填充）。没有东西可改，
 //                但销毁钩子会漏掉真正的目标函数，所以保留并告警
 //     Invalid —— 函数没被调用，或 size 明显畸形（>2000）→ 拆掉换下一条
-static HookVerdict tryHookOnce(uintptr_t addr, bool v1) {
+// ★ 安装一条钩子，等游戏自己调用它，用 detour 内的 Sanity Check 判定对错。
+//
+//   Valid   —— 被调用且 mConfigs 合理，句柄保留
+//   Empty   —— 被调用但 mConfigs 为空（还没填充），保留等下次调用
+//   Pending —— 观察期内没被调用。**保留钩子不拆**，交给调用方继续等
+//   Invalid —— mConfigs 畸形（>2000），说明钩错了函数，必须拆
+//
+// ★ 为什么 Pending 不拆：特征码命中说明地址是对的，剩下的只是"游戏什么时候
+//   调用它"。这个函数往往要等玩家进到某个界面才调一次。旧实现在 10 秒内没等到
+//   就 DobbyDestroy，拆装的瞬间正好错过调用，然后换下一条特征码重来一遍，
+//   日志上看起来就是"所有特征码都失效"。上游 2c36dfc 也是同样的取舍：
+//   unhook 只写在析构里，从不主动拆。
+static HookVerdict tryHookOnce(uintptr_t addr, const char* detourName) {
     const unsigned gen = beginHookAttempt();
 
-    void* detour = v1 ? (void*)detour_v1 : (void*)detour_v10;
-    void** origSlot = v1 ? (void**)&orig_v1 : (void**)&orig_v10;
+    void* detour = nullptr;
+    void** origSlot = nullptr;
+    const std::string_view dn(detourName);
+    if (dn == "V5") {
+        detour = (void*)detour_v5;  origSlot = (void**)&orig_v5;
+    } else if (dn == "V1") {
+        detour = (void*)detour_v1;  origSlot = (void**)&orig_v1;
+    } else {
+        detour = (void*)detour_v10; origSlot = (void**)&orig_v10;
+    }
 
     if (DobbyHook((void*)addr, detour, origSlot) != 0) {
         LOGE("  DobbyHook failed at 0x%lx", addr);
@@ -1042,9 +1136,18 @@ static HookVerdict tryHookOnce(uintptr_t addr, bool v1) {
         return HookVerdict::Empty;
     }
 
-    DobbyDestroy((void*)addr);
-    *origSlot = nullptr;
-    return HookVerdict::Invalid;
+    if (verdict == HookVerdict::Invalid) {
+        // 被调用过但 mConfigs 畸形 —— 这个地址不是我们要的函数，拆掉换下一条。
+        DobbyDestroy((void*)addr);
+        *origSlot = nullptr;
+        return HookVerdict::Invalid;
+    }
+
+    // ★ Pending：装上了但观察期内没被调用。
+    //   保留钩子（不 DobbyDestroy），让游戏下次走到这里时自然生效。
+    LOGE("  → %s hook installed at 0x%lx but not called within the window;"
+         " keeping it attached.", detourName, addr);
+    return HookVerdict::Pending;
 }
 
 // ★ 新增：hook 前预解锁内存页（兼容 16KB 页面设备）
@@ -1099,14 +1202,21 @@ static bool installAt(uintptr_t addr, const std::string& sigText,
                       const std::string& preferredDetour, bool writeCache) {
     prepareHookAddr(addr);
 
+    // ★ 尝试顺序：指定了 detour 就只试它。
+    //   旧实现在指定 V1 之后还要再补试 V10，但 V10 的 OreUi& 在第 10 位，
+    //   而特征码命中处的函数首参就是 OreUi& —— 两者根本不可能同时成立，
+    //   那一轮 V10 纯属白等 10 秒。现在按特征码自带的参数个数精确配。
     std::vector<std::string> order;
-    if (!preferredDetour.empty()) order.push_back(preferredDetour);
-    if (preferredDetour != "V1")  order.push_back("V1");
-    if (preferredDetour != "V10") order.push_back("V10");
+    if (!preferredDetour.empty()) {
+        order.push_back(preferredDetour);
+    } else {
+        // 用户自加的特征码没标参数个数，按历史经验先 V1 再 V10 兜底
+        order.push_back("V1");
+        order.push_back("V10");
+    }
 
     for (const auto& name : order) {
-        const bool v1 = (name == "V1");
-        const HookVerdict verdict = tryHookOnce(addr, v1);
+        const HookVerdict verdict = tryHookOnce(addr, name.c_str());
 
         if (verdict == HookVerdict::Valid) {
             if (writeCache) {
@@ -1132,17 +1242,36 @@ static bool installAt(uintptr_t addr, const std::string& sigText,
             return true;
         }
 
-        LOGE("  → %s hook INVALID (not called or bad sanity). Trying next.", name.c_str());
+        if (verdict == HookVerdict::Pending) {
+            // ★ 钩子已装上，只是观察期内游戏没调用它（这个函数往往要等玩家
+            //   进到某个界面才调）。**保留钩子**，等它自然发生。
+            //   写缓存：地址已由特征码唯一命中确认，下次启动不必再扫一遍。
+            if (writeCache) {
+                writeMatchedSignature(sigText, name, /*forceOverwrite=*/true);
+            }
+            LOGI("  → %s hook HELD at 0x%lx; config will apply when the game calls it.",
+                 name.c_str(), addr);
+            return true;
+        }
+
+        LOGE("  → %s hook INVALID (mConfigs insane). Trying next.", name.c_str());
     }
     return false;
 }
 
 static bool tryInstallHook(const ModuleInfo& mod) {
-    // 用户可能往 signatures.json 里加了自己的特征码，所以全量列表要合并内置的
-    std::vector<std::string> all = loadSignatures();
-    for (auto s : SIG_FALLBACK) {
-        const std::string sig(s);
-        if (std::find(all.begin(), all.end(), sig) == all.end()) all.push_back(sig);
+    // 用户可能往 signatures.json 里加了自己的特征码，所以全量列表要合并内置的。
+    // ★ 内置条目带各自的 detour 名（V5/V1/V10），不能一律当成 V1 去试：
+    //   5 参特征码配 6 参 detour 时，多出的寄存器是调用方残留值，虽然通常无害，
+    //   但参数个数与真实函数不符就没有可靠依据判定它钩对了。
+    struct Candidate { std::string sig; std::string detour; };
+    std::vector<Candidate> all;
+    for (auto& s : loadSignatures()) all.push_back({s, ""});
+    for (auto& s : SIG_FALLBACK) {
+        const std::string sig(s.pattern);
+        bool dup = false;
+        for (auto& c : all) if (c.sig == sig) { dup = true; break; }
+        if (!dup) all.push_back({sig, s.detour});
     }
     if (all.empty()) return false;
 
@@ -1159,7 +1288,8 @@ static bool tryInstallHook(const ModuleInfo& mod) {
             LOGI("[Trusted] MC id changed (%s → %s). Discarding cached sig.",
                  cache.mcId.c_str(), currentId.c_str());
             g_loadedDetourType.clear();
-        } else if (cache.detour != "V1" && cache.detour != "V10") {
+        } else if (cache.detour != "V5" && cache.detour != "V1" &&
+                   cache.detour != "V10") {
             LOGE("[Trusted] Unknown detour '%s' in signatures.json. Rebuilding.",
                  cache.detour.c_str());
             g_loadedDetourType.clear();
@@ -1192,11 +1322,12 @@ static bool tryInstallHook(const ModuleInfo& mod) {
             LOGE("Scan time budget exhausted at sig[%zu/%zu].", i, all.size());
             return false;
         }
-        uintptr_t addr = ResolveSignature(mod, all[i].c_str());
+        uintptr_t addr = ResolveSignature(mod, all[i].sig.c_str());
         if (addr == 0) continue;
 
         uint8_t* raw = (uint8_t*)addr;
-        LOGI("Sig[%zu] matched at 0x%lx", i, addr);
+        LOGI("Sig[%zu] matched at 0x%lx (detour=%s)", i, addr,
+             all[i].detour.empty() ? "auto" : all[i].detour.c_str());
         LOGI("  Bytes: %02X %02X %02X %02X %02X %02X %02X %02X"
              " %02X %02X %02X %02X %02X %02X %02X %02X",
              raw[0],  raw[1],  raw[2],  raw[3],
@@ -1204,8 +1335,8 @@ static bool tryInstallHook(const ModuleInfo& mod) {
              raw[8],  raw[9],  raw[10], raw[11],
              raw[12], raw[13], raw[14], raw[15]);
 
-        if (installAt(addr, all[i], /*preferredDetour=*/"", /*writeCache=*/true)) {
-            LOGI("Sig[%zu] installed and verified; signatures.json updated.", i);
+        if (installAt(addr, all[i].sig, all[i].detour, /*writeCache=*/true)) {
+            LOGI("Sig[%zu] hook in place; signatures.json updated.", i);
             return true;
         }
     }
